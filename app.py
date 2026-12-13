@@ -129,6 +129,50 @@ LIGHT_CONTROL_CSS = """
 [data-testid="stMultiSelectTagsContainer"] [data-tag] button:hover {
   background-color: #BDD7F0 !important;
 }
+/* Checkbox box and label */
+[data-testid="stCheckbox"] label:not([data-disabled])
+> div:has(+ [data-testid="stWidgetLabel"]) {
+  background: #FFFFFF !important;
+  border-color: #9DB2CB !important;
+}
+
+[data-testid="stCheckbox"] label:not([data-disabled])
+[data-testid="stWidgetLabel"] p {
+  color: #142E50 !important;
+}
+
+/* Checked state */
+[data-testid="stCheckbox"] label[data-selected]:not([data-disabled])
+> div:has(+ [data-testid="stWidgetLabel"]) {
+  background: #1E5A96 !important;
+  border-color: #1E5A96 !important;
+  box-shadow: none !important;
+}
+
+[data-testid="stCheckbox"] label[data-selected]:not([data-disabled])
+> div:has(+ [data-testid="stWidgetLabel"]) polyline {
+  stroke: #FFFFFF !important;
+}
+
+/* Hover and keyboard focus */
+[data-testid="stCheckbox"] label:not([data-disabled]):is(:hover, [data-focus-visible])
+> div:has(+ [data-testid="stWidgetLabel"]) {
+  outline: 2px solid #9DB2CB;
+  outline-offset: 2px;
+}
+
+[data-testid="stCheckbox"] label[data-focus-visible] {
+  background: transparent !important;
+}
+
+/* Slider handle */
+[data-testid="stSlider"] div:has(> [data-testid="stSliderThumbValue"]):not([data-disabled]) {
+  background-color: #286FBB !important;
+}
+[data-testid="stSlider"] .e13xtgje5 {
+  filter: brightness(0) saturate(100%) invert(33%) sepia(74%) saturate(2124%) hue-rotate(203deg) brightness(95%) contrast(97%);
+}
+
 """
 
 # CSS is presentation-only; no financial model input or output is modified.
@@ -502,7 +546,7 @@ with st.container(border=True,key='model_input_bar_v13'):
         if page=='Portfolio analysis':
             selected_strategies=st.multiselect('Strategies to compare',size_strategies,
                 default=list(STRATEGIES[size_group]),max_selections=3,format_func=lambda k:strategy_labels[k],
-                key='three_strategies_v19_'+size_group,help='Three investment strategies using the allocations applicable to the selected endowment size; the 70/30 benchmark can also be overlaid.')
+                key='three_strategies_v19_'+size_group,help='Select up to three strategies to compare.')
         else:
             selected_strategies=[st.selectbox('Investment strategy',size_strategies,
                 format_func=lambda k:strategy_labels[k],key='single_strategy_v19_'+size_group,
@@ -532,7 +576,7 @@ with st.expander('Additional assumptions',expanded=False):
             override_rate=st.checkbox('Override annual spending rate',value=False,key='rate_toggle_v16')
             rate_percent=st.number_input('Annual spending rate (%)',3.0,5.0,4.5,step=.1,
                 disabled=not override_rate,key='annual_rate_v16')
-            st.caption('Baseline rule: 3-year average · 3%–5% annual payout collar.')
+            st.caption('3%–5% annual payout collar.')
     with a2:
         with st.container(border=True):
             st.markdown('**Liquidity & funding**')
@@ -542,14 +586,9 @@ with st.expander('Additional assumptions',expanded=False):
         with st.container(border=True):
             st.markdown('**Simulation settings**')
             seed=st.number_input('Monte Carlo seed',min_value=0,max_value=999999,value=42,step=1,key='seed_v16')
-            if page=='Portfolio analysis':
-                show_benchmark=st.checkbox('Overlay 70/30 benchmark',value=True,key='benchmark_v16')
-            else:
-                show_benchmark=True
-            st.caption('Use the same seed for a matched comparison.')
     if page=='Stress testing & policies':
         with st.container(border=True):
-            st.markdown('**Enrollment stress assumptions — stress testing only**')
+            st.markdown('**Enrollment stress testing assumptions**')
             enrollment=st.slider('Enrollment decline (%)',0,30,10,key='enrollment_v16')
             st.caption('Research-supported response: private tuition losses are phased 60% in year one and 100% in year two; public losses occur in one year. Operating expenses are held flat in the drop year, then grow at the cohort Base rate from the lower level. The funding gap is tuition lost minus avoided expense growth.')
             st.caption('Additional support is funded only if explicitly selected and within the 5% total payout ceiling and available liquidity.')
@@ -587,15 +626,55 @@ if page=='Stress testing & policies':
     stress_mode=st.radio('Analysis scope',mode_choices,horizontal=True,key='stress_scope_v16')
     l,r=st.columns(2)
     with l:
-        stress=st.selectbox('Stress scenario',['10% enrollment decline','High inflation & rates','Prolonged downturn & liquidity pressure'],key='stress_case_v16')
+        stress=scenarios = [
+            '10% enrollment decline',
+            'High inflation & rates',
+            'Prolonged downturn & liquidity pressure',
+        ]
+        previous_scenario = st.session_state.get('selected_stress_scenario', scenarios[0])
+
+        stress = st.selectbox(
+            'Stress scenario',
+            scenarios,
+            index=scenarios.index(previous_scenario),
+            key=f'stress_case_v16_{enrollment}',
+            format_func=lambda scenario: (
+                f'{enrollment}% enrollment decline'
+                if scenario == scenarios[0]
+                else scenario
+            ),
+        )
+        st.session_state['selected_stress_scenario'] = stress
+
+        stress_descriptions = {
+            '10% enrollment decline': (
+                f'Private tuition losses are phased 60% in year one and 100% in year two; public losses occur in one year.'
+            ),
+            'High inflation & rates': (
+                'Replays 2022 in Year 1, with higher inflation and lower investment returns throughout the five-year projection.'
+            ),
+            'Prolonged downturn & liquidity pressure': (
+                'Replays the 2008–09 downturn, with lower returns, tighter asset-sale limits, and larger private-investment capital calls.'
+            ),
+        }
+        st.caption(stress_descriptions[stress])
     with r:
-        response_options=['Keep spending rule','4% spending rate']
+        response_options=['Keep current spending rule','4% spending rate']
         # Five-year policy inputs are supplied only for the two research cohorts.
         if (stress_mode.startswith('Compare $150M') or
             (cohort_for_size(initial),institution) in FIVE_YEAR_RATES):
             response_options.append('Five-year average spending')
         if stress=='10% enrollment decline': response_options.append('Request extra enrollment support')
         policy=st.selectbox('Management response',response_options,key='policy_v16')
+        response_descriptions = {
+            'Keep current spending rule': 'Keeps the baseline spending rule during stress.',
+            '4% spending rate': 'Uses a 4% spending rate with the three-year averaging rule.',
+            'Five-year average spending': 'Bases planned payouts on a five-year average, without a payout collar.',
+            'Request extra enrollment support': (
+                'Uses available liquidity to help cover the tuition gap, within the 5% total payout ceiling.'
+            ),
+        }
+        st.caption(response_descriptions[policy])
     if stress_mode.startswith('Compare $150M'):
         cohort_strategy=st.selectbox('Matched investment strategy family',
             ['Static Policy','Optimized Annual'],key='cohort_strategy_v18',
@@ -617,8 +696,6 @@ if page=='Portfolio analysis' and size_mode:
             requests.append((f'{NAMES[sid]} · ${amt:,.0f}M',replace(base,initial_m=amt,strategy=sid)))
 elif page=='Portfolio analysis':
     requests=[(NAMES[s],replace(base,strategy=s)) for s in selected_strategies]
-    if show_benchmark and BENCHMARK not in selected_strategies:
-        requests.append((NAMES[BENCHMARK],replace(base,strategy=BENCHMARK)))
 elif page=='Stress testing & policies':
     if stress_mode.startswith('Compare $150M'):
         for sz,amount in [('Small',150.),('Large',3000.)]:
