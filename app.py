@@ -17,7 +17,7 @@ from forward_model import (Options, STRATEGIES, BENCHMARK, NAMES,
                               institutional, historical_summary, run)
 
 from analysis_helpers import (portfolio_exposures, historical_risk, peer_comparison,
-     diagnostic_table, size_comparison, strategy_stress_deltas, preferred_strategy,
+     diagnostic_table, strategy_stress_deltas, preferred_strategy,
      return_validation_table, simulation_historical_risk_check)
 
 st.set_page_config(page_title='Endowment Planning & Risk', page_icon='🎓', layout='wide',
@@ -403,22 +403,43 @@ def card(label,value,detail,icon,color,tint):
       f'<div class="model-kpi-value">{escape(value)}</div>'
       f'<div class="model-kpi-detail">{escape(detail)}</div></div>',unsafe_allow_html=True)
 
+def line_chart(series, field, title, ytitle, percent=False,
+               display_labels=True, stagger_labels=False):
+    fig = go.Figure()
+    offsets = (16, -16, 42, -42)
+    inline_labels = display_labels and not stagger_labels
 
-def line_chart(series,field,title,ytitle,percent=False,display_labels=True):
-    fig=go.Figure()
-    # Plotly styling is identical to the original v4 helper.
-    for i,(name,c) in enumerate(series):
-        frame=c['yearly']
-        vals=frame[field].to_numpy(float)
-        color=PLOT_COLORS[i%len(PLOT_COLORS)]
-        fig.add_trace(go.Scatter(x=frame.year,y=vals,name=name,
-            mode='lines+markers+text' if display_labels else 'lines+markers',
-            text=[f'{x:,.2f}' for x in vals] if display_labels else None,
-            textposition='top center',textfont=dict(color=color,size=10),
-            line=dict(color=color,width=3,dash='dash' if '70/30' in name else 'solid')))
-    style_figure(fig,title,ytitle,height=350)
+    for i, (name, result) in enumerate(series):
+        frame = result['yearly']
+        values = frame[field].to_numpy(float)
+        color = PLOT_COLORS[i % len(PLOT_COLORS)]
+
+        fig.add_trace(go.Scatter(
+            x=frame['year'],
+            y=values,
+            name=name,
+            mode='lines+markers+text' if inline_labels else 'lines+markers',
+            text=[f'{value:,.2f}' for value in values] if inline_labels else None,
+            textposition='top center',
+            textfont=dict(color=color, size=10),
+            line=dict(color=color, width=3, dash='dash' if '70/30' in name else 'solid'),
+        ))
+
+        if display_labels and stagger_labels:
+            for year, value in zip(frame['year'], values):
+                if np.isfinite(value):
+                    fig.add_annotation(
+                        x=year,
+                        y=float(value),
+                        text=f'{value:,.2f}',
+                        showarrow=False,
+                        yshift=offsets[i % len(offsets)],
+                        font=dict(color=color, size=15),
+                    )
+
+    style_figure(fig, title, ytitle, height=520 if stagger_labels else 350)
     fig.update_xaxes(dtick=1)
-    st.plotly_chart(fig,width='stretch')
+    st.plotly_chart(fig, width='stretch')
 
 
 def wealth_chart(res,start,band=True):
@@ -504,7 +525,7 @@ PAGE_SUBTITLES={
  'Overview':'Five-year outlook for endowment value and payout risk.',
  'Portfolio analysis':'Compare 1,000-path investment returns with historical strategy and university endowment benchmarks.',
  'Payout risk':'Understand scheduled payout reliability, liquidity, principal erosion and downside purchasing-power risk.',
- 'Stress testing & policies':'Test market, liquidity and enrollment shocks; compare responses and investment choices.',
+ 'Stress Testing & Policy Response':'Test market, liquidity and enrollment shocks; compare responses and investment choices.',
 }
 
 with st.sidebar:
@@ -512,7 +533,7 @@ with st.sidebar:
     st.markdown('<div class="model-brand-subtitle">University endowment analytics<br>Investment · Payouts · Liquidity · Risk</div>',unsafe_allow_html=True)
     pages=list(PAGE_SUBTITLES)
     labels={'Overview':'⌂   Overview','Portfolio analysis':'▥   Portfolio analysis',
-       'Payout risk':'⬡   Payout risk','Stress testing & policies':'ϟ   Stress testing & policies'}
+       'Payout risk':'⬡   Payout risk','Stress Testing & Policy Response':'ϟ   Stress Testing & Policy Response'}
     page=st.radio('Navigation',pages,index=0,format_func=lambda p:labels[p],label_visibility='collapsed',key='page_v16')
     st.divider()
     st.markdown('**APPEARANCE**')
@@ -567,7 +588,7 @@ else: profile,pmode='Base','Raw percentiles'
 
 applied_settings_slot = st.container()
 # Collapsed by default for a compact Overview; cards remain editable when expanded.
-with st.expander('Additional assumptions',expanded=False):
+with st.expander('Additional assumptions',expanded=True):
     st.caption('Operating-budget inputs are used for support-gap analysis and optional enrollment stress—not to directly set the planned or liquidity-constrained payout.')
     a1,a2,a3=st.columns([1.05,1.05,1.1],gap='medium',vertical_alignment='top')
     with a1:
@@ -586,7 +607,7 @@ with st.expander('Additional assumptions',expanded=False):
         with st.container(border=True):
             st.markdown('**Simulation settings**')
             seed=st.number_input('Monte Carlo seed',min_value=0,max_value=999999,value=42,step=1,key='seed_v16')
-    if page=='Stress testing & policies':
+    if page=='Stress Testing & Policy Response':
         with st.container(border=True):
             st.markdown('**Enrollment stress testing assumptions**')
             enrollment=st.slider('Enrollment decline (%)',0,30,10,key='enrollment_v16')
@@ -608,21 +629,12 @@ def cached_run(config):
     return run(config)
 
 # Presentation choices appear after the v4-style top bar, without displacing it.
-size_mode=False
 stress_mode='Single portfolio: baseline and policy response'
 stress='10% enrollment decline'
 policy='Keep spending rule'
 objective='Payout reliability first'
-cohort_strategy='Static Policy'
-if page=='Portfolio analysis':
-    size_mode=st.checkbox('Compare $150M initial cohort with $3B cohort',value=False,key='size_compare_v18')
-    if size_mode:
-        st.caption('The optional reference comparison uses $150M ($101M–$250M cohort) and $3B ($1B–$5B cohort). You may analyze any initial endowment size separately. The same institutional assumptions, institution type, market seed and policy settings are used, but expense, tuition, gift and support ratios differ by cohort. This is not a size-only causal experiment.')
-    horizon=st.select_slider('Historical peer comparison horizon (years)',options=[1,3,5,10,15],value=5,key='peer_horizon_v16')
-if page=='Stress testing & policies':
-    mode_choices=['Single portfolio: baseline and policy response',
-        'Compare $150M and $3B cohorts under the same stress',
-        'Compare all strategies under the same stress']
+if page=='Stress Testing & Policy Response':
+    mode_choices=['Single portfolio: baseline and policy response', 'Compare all strategies under the same stress']
     stress_mode=st.radio('Analysis scope',mode_choices,horizontal=True,key='stress_scope_v16')
     l,r=st.columns(2)
     with l:
@@ -661,8 +673,7 @@ if page=='Stress testing & policies':
     with r:
         response_options=['Keep current spending rule','4% spending rate']
         # Five-year policy inputs are supplied only for the two research cohorts.
-        if (stress_mode.startswith('Compare $150M') or
-            (cohort_for_size(initial),institution) in FIVE_YEAR_RATES):
+        if (cohort_for_size(initial), institution) in FIVE_YEAR_RATES:
             response_options.append('Five-year average spending')
         if stress=='10% enrollment decline': response_options.append('Request extra enrollment support')
         policy=st.selectbox('Management response',response_options,key='policy_v16')
@@ -675,11 +686,6 @@ if page=='Stress testing & policies':
             ),
         }
         st.caption(response_descriptions[policy])
-    if stress_mode.startswith('Compare $150M'):
-        cohort_strategy=st.selectbox('Matched investment strategy family',
-            ['Static Policy','Optimized Annual'],key='cohort_strategy_v18',
-            help='Compare like-named strategy families; their portfolio weights are still size-specific.')
-        st.caption('Both cohorts use the same institution type, institutional assumptions, random seed and stress. Institutional ratios and size-specific portfolio allocations are different by design.')
     if stress_mode.startswith('Compare all'):
         objective=st.selectbox('Illustrative investment objective',
             ['Payout reliability first','Maximum real wealth','Lowest downside loss'],key='objective_v16')
@@ -690,24 +696,10 @@ if not is_valid:
     st.stop()
 
 requests=[]
-if page=='Portfolio analysis' and size_mode:
-    for sz,amt in [('Small',150.),('Large',3000.)]:
-        for sid in (STRATEGIES[sz][0],STRATEGIES[sz][-1]):
-            requests.append((f'{NAMES[sid]} · ${amt:,.0f}M',replace(base,initial_m=amt,strategy=sid)))
-elif page=='Portfolio analysis':
+if page=='Portfolio analysis':
     requests=[(NAMES[s],replace(base,strategy=s)) for s in selected_strategies]
-elif page=='Stress testing & policies':
-    if stress_mode.startswith('Compare $150M'):
-        for sz,amount in [('Small',150.),('Large',3000.)]:
-            sid=STRATEGIES[sz][0 if cohort_strategy=='Static Policy' else -1]
-            tag=f'${amount:,.0f}M'
-            b=replace(base,initial_m=amount,strategy=sid)
-            requests.append((tag+' · Baseline',b))
-            requests.append((tag+' · Unchanged stress',replace(b,scenario=stress)))
-            if policy!='Keep spending rule':
-                requests.append((tag+' · Stress + policy response',replace(b,scenario=stress,policy=policy,
-                    spending_method='Five-year average' if policy=='Five-year average spending' else 'Three-year average')))
-    elif stress_mode.startswith('Compare all'):
+elif page=='Stress Testing & Policy Response':
+    if stress_mode.startswith('Compare all'):
         for sid in STRATEGIES[size_group]:
             tag=NAMES[sid]
             requests.append((tag+' · Baseline',replace(base,strategy=sid)))
@@ -740,30 +732,44 @@ def render_bottom_panels():
                 Path(__file__).with_name('MODEL_GUIDE.md').read_text(encoding='utf-8'),
                 file_name='MODEL_GUIDE.md',key='download_model_guide_v19')
     target = applied_settings_slot if applied_settings_slot is not None else st
-    with target.expander('Review applied settings before running', expanded=False):        
+    with target.expander('Review applied settings before running', expanded=True):        
         table_html = assumptions_table(base).to_html(index=False, escape=True)
         st.markdown(
             f'<div class="applied-settings-table">{table_html}</div>',
             unsafe_allow_html=True,
         )
-        if page=='Portfolio analysis' and size_mode:
-            st.markdown('**Institutional assumptions for the two reference comparison sizes**')
-            cohort_rows=[]
-            for amt in (150.,3000.):
-                i=institutional(replace(base,initial_m=amt,strategy=STRATEGIES[group(amt)][0]))
-                cohort_rows.append({'Initial endowment':f'${amt:,.0f}M','Institutional cohort':COHORT_DISPLAY[cohort_for_size(amt)],
-                    'Spending rate (%)':100*i['effective_spending_rate'],
-                    'Operating expenses / endowment (%)':100*i['expenses_to_endowment_ratio'],
-                    'Support / operating expenses (%)':100*i['support_ratio'],
-                    'Tuition share (%)':100*i['tuition_share'],
-                    'Operating-expense growth (%)':100*i['annual_expense_growth'],
-                    'Gift rate (%)':100*i['gift_rate']})
-            render_report_table(pd.DataFrame(cohort_rows).round(2))
         
 # Keep page-specific session results and cache. Changing theme never alters run configuration.
 signature=json.dumps([(name,asdict(opt)) for name,opt in requests],sort_keys=True)
 store_key='four_section_results_'+page
 if run_clicked:
+    run_id = st.session_state.get('collapse_panels_run_id', 0) + 1
+    st.session_state['collapse_panels_run_id'] = run_id
+
+    st.html(
+        f'<span hidden data-run-id="{run_id}"></span>'
+        """
+        <script>
+          (() => {
+            const titles = new Set([
+              "Review applied settings before running",
+              "Additional assumptions"
+            ]);
+
+            document
+              .querySelectorAll('[data-testid="stExpander"] details[open] > summary')
+              .forEach(summary => {
+                const title = summary
+                  .querySelector('[data-testid="stMarkdownContainer"]')
+                  ?.textContent.trim();
+
+                if (titles.has(title)) summary.click();
+              });
+          })();
+        </script>
+        """,
+        unsafe_allow_javascript=True,
+    )
     try:
         progress=st.progress(0,text='Calculating matched-market paths…')
         complete=[]
@@ -863,38 +869,23 @@ if page=='Overview':
                      f"{m['median_min_liquidity_buffer_x']:.2f}× median path-minimum liquidity coverage.")
     
 elif page=='Portfolio analysis':
-    st.markdown('### Forward portfolio outcomes')
-    if size_mode:
-        sized=size_comparison(cases)
-        render_report_table(sized.round(2))
-        st.caption('The optional comparison cases use different observed institutional assumptions ($101M–$250M and $1B–$5B) as well as different size-appropriate investment strategies. Matching the institutional assumptions and market seed does not hold expense, tuition, gift or spending ratios constant. Normalized metrics enable comparison, NOT causal attribution to endowment size.')
-        cohort_rows=[]
-        for amt in (150.,3000.):
-            i=institutional(replace(base,initial_m=amt,strategy=STRATEGIES[group(amt)][0]))
-            cohort_rows.append({'Initial endowment':f'${amt:,.0f}M','Source cohort':cohort_for_size(amt),
-                'Spending rate (%)':100*i['effective_spending_rate'],
-                'Expenses / endowment (%)':100*i['expenses_to_endowment_ratio'],
-                'Required support / expenses (%)':100*i['support_ratio'],
-                'Tuition share of expenses (%)':100*i['tuition_share'],
-                'Expense growth (%)':100*i['annual_expense_growth'],
-                'New gift rate (%)':100*i['gift_rate']})
-        st.markdown('#### Institutional assumption differences (source percentiles)')
-        render_report_table(pd.DataFrame(cohort_rows).round(2))
-        st.caption('Some size/type cohorts have fewer than 30 observed institutions for certain source parameters. Review the institutional sample-size reference file. These are representative observations, not statements for any named university.')
-        a,b=st.columns(2)
-        with a:
-            line_chart(cases,'median_real_endowment_m','Total real endowment ($M) — size comparison','Real wealth ($M)')
-        with b:
-            line_chart(cases,'median_liquidity_buffer_x','Liquidity coverage — comparable multiples','Funding coverage (×)')
-    else:
-        render_report_table(table_for(cases).round(2))
-        a,b=st.columns(2)
-        with a:
-            line_chart(cases,'median_real_endowment_m','Real endowment purchasing power','Real wealth ($M)')
-            line_chart(cases,'median_liquidity_buffer_x','Liquidity after annual payout','Funding coverage (×)')
-        with b:
-            line_chart(cases,'median_real_eligible_m','Eligible assets for future payouts','Real eligible assets ($M)')
-            line_chart(cases,'mean_actual_payout_m','Average payout delivered','Payout ($M)')
+    st.markdown('### Forward portfolio outcomes')   
+    render_report_table(table_for(cases).drop(columns=['Scenario']).round(2))    
+    a, b = st.columns(2)
+    with a:
+        line_chart(cases, 'median_real_endowment_m',
+                   'Real endowment purchasing power', 'Real wealth ($M)',
+                   stagger_labels=True)
+        line_chart(cases, 'median_liquidity_buffer_x',
+                   'Liquidity after annual payout', 'Funding coverage (×)',
+                   stagger_labels=True)
+    with b:
+        line_chart(cases, 'median_real_eligible_m',
+                   'Eligible assets for future payouts', 'Real eligible assets ($M)',
+                   stagger_labels=True)
+        line_chart(cases, 'mean_actual_payout_m',
+                   'Average payout delivered', 'Payout ($M)',
+                   stagger_labels=True)
     st.markdown('### Simulated investment returns versus historical evidence')
     st.caption('Live simulation: median compounded five-year portfolio investment return across paths (2027–2031), not total endowment growth. Historical strategy: Sep 2011–Aug 2026 annualized net return. Observed institutional peers: fiscal window ending Jun 2025. Differences in percentage points are descriptive, **not calibration errors**.')
     validation=return_validation_table(cases,horizon=5)
@@ -908,9 +899,9 @@ elif page=='Portfolio analysis':
     render_report_table(simulation_historical_risk_check(cases).round(2))
     st.markdown('### Historical endowment reality check')
     st.caption('The following peer ranges and strategy returns use the same historical fiscal-year window ending June 2025. They MUST NOT be compared directly with simulated 2027–2031 returns as if dates or methods were identical.')
-    if size_mode:
-        benchmark_groups=['Small','Large']
-    else: benchmark_groups=[size_group]
+    benchmark_groups=[size_group]
+    if page=='Portfolio analysis':
+        horizon=st.select_slider('Historical peer comparison horizon (years)',options=[1,3,5,10,15],value=5,key='peer_horizon_v16')
     for sz in benchmark_groups:
         peer=peer_comparison(sz,horizon)
         # Use the same public-facing names as the investment selector.
@@ -922,16 +913,6 @@ elif page=='Portfolio analysis':
             display[c]=(100*display[c]).round(2)
         render_report_table(display.rename(columns={c:c+' (%)' for c in ['Strategy return','Peer P25','Peer median','Peer P75','Percentile in peers']})
         )
-        if not peer.empty:
-            selected=peer.copy()
-            fig=go.Figure()
-            fig.add_trace(go.Bar(x=selected.Strategy,y=100*selected['Strategy return'],
-                text=[f'{v:.2f}' for v in 100*selected['Strategy return']],textposition='outside',
-                name='Strategy backtest',marker_color=PALETTE['accent']))
-            fig.add_hline(y=100*selected['Peer median'].iloc[0],line=dict(color=PALETTE['teal'],dash='dash'),
-                annotation_text='Actual peer median',annotation_position='top left')
-            style_figure(fig,f'{sz}: portfolio versus historical peer median','Annualized return (%)',height=500)
-            st.plotly_chart(fig,width='stretch')
     st.markdown('### Historical portfolio return and risk (Sep 2011–Aug 2026)')
     for sz in benchmark_groups:
         st.caption(f'{sz} portfolio history, net of routine trading costs but excluding management fees')
@@ -972,13 +953,12 @@ elif page=='Payout risk':
             line=dict(color=PALETTE['teal'],width=3)))
         style_figure(planned_fig,'Planned versus delivered annual payout','Payout ($M)',height=500)
         st.plotly_chart(planned_fig,width='stretch')
-        st.caption('The dotted line is scheduled spending; the solid line is actual funded spending. Differences are calculated path by path.')
     with b1:
         line_chart([('Liquidity',focus)],'median_liquidity_buffer_x','Post-payout liquidity buffer','Funding coverage (×)',display_labels=True)
     render_report_table(y[['year','mean_planned_payout_m','mean_actual_payout_m','mean_unpaid_payout_m',
         'mean_support_gap_m','median_liquidity_buffer_x','median_real_endowment_m','median_real_eligible_m']].round(3))
     st.info('A support gap is NOT an unpaid scheduled payout. Eligible-asset erosion measures real wealth, not immediately saleable cash. Restricted gifts increase total wealth but cannot pay current distributions.')
-    with st.expander('Additional downside and cash-flow diagnostics',expanded=False):
+    with st.expander('Additional downside and cash-flow diagnostics',expanded=True):
         cc=st.columns(3)
         cc[0].metric('Purchasing-power ES95',f"{m['purchasing_power_es95_pct']:.1f}%")
         cc[1].metric('Total real principal erosion',f"{m['total_erosion_probability_pct']:.1f}%")
@@ -987,7 +967,7 @@ elif page=='Payout risk':
         render_report_table(diagnostic_table([('Selected strategy',focus)]).round(2))
         st.caption('ES95 is the mean terminal purchasing-power loss in the worst 5% of simulations, relative to starting wealth; it does not measure annual payout failure.')
 
-elif page=='Stress testing & policies':
+elif page=='Stress Testing & Policy Response':
     st.markdown('### Stress scenario and management response')
     render_report_table(table_for(cases).round(2))
     if stress=='10% enrollment decline':
@@ -1004,25 +984,7 @@ elif page=='Stress testing & policies':
                      'Unfunded enrollment need ($M)':rr.mean_unfunded_enrollment_gap_m})
         render_report_table(pd.DataFrame(gap_rows).round(2))
         st.caption('Operating-budget figures are diagnostics for enrollment stress only. The planned endowment payout remains determined by its own spending rule, and any extra distribution is an explicitly selected policy response.')
-    if stress_mode.startswith('Compare $150M'):
-        st.markdown('#### Two-cohort stress comparison — normalized outcomes')
-        render_report_table(size_comparison(cases).round(2))
-        st.caption('Each case uses its own observed institutional cohort assumptions. Outcomes are normalized by initial endowment for comparability; no causal size-only interpretation is intended.')
-        rows=[]
-        for amount in (150.,3000.):
-            sub=[(name,r) for name,r in cases if r['options'].initial_m==amount]
-            if not sub: continue
-            start=sub[0][1]['metrics']; amount=sub[0][1]['options'].initial_m
-            for name,res in sub[1:]:
-                m=res['metrics']
-                rows.append({'Initial endowment':f'${amount:,.0f}M','Comparison case':name.split(' · ')[-1],
-                   'Change in payout-failure risk (pp)':m['unpaid_payout_probability_pct']-start['unpaid_payout_probability_pct'],
-                   'Change in support-gap risk (pp)':m['support_gap_probability_pct']-start['support_gap_probability_pct'],
-                   'Change in ending real wealth / initial (pp)':100*(m['median_ending_real_m']-start['median_ending_real_m'])/amount,
-                   'Change in liquidity buffer (×)':m['median_min_liquidity_buffer_x']-start['median_min_liquidity_buffer_x']})
-        st.markdown('#### Impact relative to each cohort baseline')
-        render_report_table(pd.DataFrame(rows).round(2))
-    elif stress_mode.startswith('Compare all'):
+    if stress_mode.startswith('Compare all'):
         deltas=strategy_stress_deltas(cases)
         st.markdown('#### Change from baseline under the selected stress')
         render_report_table(deltas.round(2))
@@ -1051,31 +1013,13 @@ elif page=='Stress testing & policies':
                           'Change in liquidity buffer (×)':m['median_min_liquidity_buffer_x']-bm['median_min_liquidity_buffer_x'],
                           'Change in ES95 (pp)':m['purchasing_power_es95_pct']-bm['purchasing_power_es95_pct']})
         render_report_table(pd.DataFrame(diffs).round(2))
-    if stress_mode.startswith('Compare $150M'):
-        # Never juxtapose $150M and $3B as unnormalized dollar wealth charts.
-        for column,title,ylabel in [
-            ('median_real_endowment_m','Real wealth / initial wealth','Percent of starting endowment (%)'),
-            ('mean_support_gap_m','Annual operating-support gap / initial','Percent of starting endowment (%)'),
-            ('mean_actual_payout_m','Annual payout delivered / initial','Percent of starting endowment (%)'),
-        ]:
-            fig=go.Figure()
-            for name,r in cases:
-                year=r['yearly']; amount=r['options'].initial_m
-                val=100*year[column]/amount
-                fig.add_trace(go.Scatter(x=year.year,y=val,
-                    mode='lines+markers+text',text=[f'{v:,.2f}' for v in val],
-                    textposition='top center',name=name))
-            style_figure(fig,title,ylabel,height=500)
-            st.plotly_chart(fig,width='stretch')
-        line_chart(cases,'median_liquidity_buffer_x','Liquidity coverage under stress','Funding coverage (×)')
-    else:
-        a1,b1=st.columns(2)
-        with a1:
-            line_chart(cases,'median_real_endowment_m','Real wealth under stress','Real wealth ($M)')
-            line_chart(cases,'mean_support_gap_m','Operating-support gap under stress','Support gap ($M)')
-        with b1:
-            line_chart(cases,'median_liquidity_buffer_x','Available liquidity after payout','Coverage (×)')
-            line_chart(cases,'mean_actual_payout_m','Payouts delivered during stress','Payout ($M)')
+    a1,b1=st.columns(2)
+    with a1:
+        line_chart(cases,'median_real_endowment_m','Real wealth under stress','Real wealth ($M)')
+        line_chart(cases,'mean_support_gap_m','Operating-support gap under stress','Support gap ($M)')
+    with b1:
+        line_chart(cases,'median_liquidity_buffer_x','Available liquidity after payout','Coverage (×)')
+        line_chart(cases,'mean_actual_payout_m','Payouts delivered during stress','Payout ($M)')
     with st.expander('Funding and market-return drivers',expanded=False):
         render_report_table(diagnostic_table(cases).round(2))
         st.info('Institutional benchmark stress: tuition losses less avoided expense growth create an enrollment funding gap; they do not automatically increase the scheduled endowment payout. Optional extra withdrawals require the explicit support policy and are capped by the 5% spending collar plus liquidity. Public one-year stress uses full-year tuition loss; this timing choice should be confirmed with the institutional team.')

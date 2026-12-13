@@ -111,21 +111,6 @@ def diagnostic_table(named_results):
             'Mean cumulative support gap ($M)':a.groupby('path_id').institutional_support_gap.sum().mean()})
     return pd.DataFrame(rows)
 
-def size_comparison(named_results):
-    """Scale-independent output comparison for $150M and $3B endowments."""
-    rows=[]
-    for label,r in named_results:
-        m=r['metrics']; init=r['options'].initial_m
-        rows.append({'Case':label,'Starting endowment ($M)':init,
-            'Median ending real wealth / initial (%)':100*m['median_ending_real_m']/init,
-            'Median annualized portfolio return (%)':m['median_investment_cagr_pct'],
-            'Unpaid payout risk (%)':m['unpaid_payout_probability_pct'],
-            'Institutional support-gap risk (%)':m['support_gap_probability_pct'],
-            'Minimum liquidity buffer (×)':m['median_min_liquidity_buffer_x'],
-            'ES95 (%)':m['purchasing_power_es95_pct'],
-            'Mean cumulative real payouts per $100M':m['mean_cumulative_real_payout_m']/init*100})
-    return pd.DataFrame(rows)
-
 def strategy_stress_deltas(named_results):
     """Pairs baseline and stress observations and reports differences with same market seeds."""
     cases={label:r for label,r in named_results}
