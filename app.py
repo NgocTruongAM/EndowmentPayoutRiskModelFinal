@@ -523,8 +523,8 @@ def all_exports(cases,tab):
 # Four focused navigation areas, preserving v4 visual design and original sidebar.
 PAGE_SUBTITLES={
  'Overview':'Five-year outlook for endowment value and payout risk.',
- 'Portfolio analysis':'Compare 1,000-path investment returns with historical strategy and university endowment benchmarks.',
- 'Payout risk':'Understand scheduled payout reliability, liquidity, principal erosion and downside purchasing-power risk.',
+ 'Portfolio Analysis':'Compare 1,000-path investment returns with historical strategy and university endowment benchmarks.',
+ 'Payout Risk':'Understand scheduled payout reliability, liquidity, principal erosion and downside purchasing-power risk.',
  'Stress Testing & Policy Response':'Test market, liquidity and enrollment shocks; compare responses and investment choices.',
 }
 
@@ -532,8 +532,8 @@ with st.sidebar:
     st.markdown('<div class="model-brand">Endowment Planning<br>&amp; Risk Model</div>',unsafe_allow_html=True)
     st.markdown('<div class="model-brand-subtitle">University endowment analytics<br>Investment · Payouts · Liquidity · Risk</div>',unsafe_allow_html=True)
     pages=list(PAGE_SUBTITLES)
-    labels={'Overview':'⌂   Overview','Portfolio analysis':'▥   Portfolio analysis',
-       'Payout risk':'⬡   Payout risk','Stress Testing & Policy Response':'ϟ   Stress Testing & Policy Response'}
+    labels={'Overview':'⌂   Overview','Portfolio Analysis':'▥   Portfolio Analysis',
+       'Payout Risk':'⬡   Payout Risk','Stress Testing & Policy Response':'ϟ   Stress Testing & Policy Response'}
     page=st.radio('Navigation',pages,index=0,format_func=lambda p:labels[p],label_visibility='collapsed',key='page_v16')
     st.divider()
     st.markdown('**APPEARANCE**')
@@ -542,7 +542,7 @@ with st.sidebar:
     st.divider()
     st.markdown('<div class="model-about"><strong>About this model</strong><p>Five-year Monte Carlo projection of investment returns, scheduled payouts and liquidity. Institutional budget variables support separate stress and support-gap analysis.</p>Illustrative outcomes; not investment forecasts.</div>',unsafe_allow_html=True)
 
-st.markdown(f'<h1 class="model-page-title">{"Model overview" if page=="Overview" else page}</h1>'
+st.markdown(f'<h1 class="model-page-title">{"Model Overview" if page=="Overview" else page}</h1>'
     f'<div class="model-page-subtitle">{PAGE_SUBTITLES[page]}</div>',unsafe_allow_html=True)
 
 # The input bar keeps its original visual style. The endowment is numeric and
@@ -564,7 +564,7 @@ with st.container(border=True,key='model_input_bar_v13'):
             ['Base','Favorable','Unfavorable'],key='institution_profile_v19',
             help='Base uses each cohort median. Favorable uses stronger benchmark assumptions and Unfavorable uses weaker benchmark assumptions.')
     with cols[2]:
-        if page=='Portfolio analysis':
+        if page=='Portfolio Analysis':
             selected_strategies = st.multiselect(
                 'Strategies to compare',
                 size_strategies,
@@ -583,10 +583,10 @@ with st.container(border=True,key='model_input_bar_v13'):
     with cols[5]:
         is_valid = (
             2 <= len(selected_strategies) <= 4
-            if page == 'Portfolio analysis'
+            if page == 'Portfolio Analysis'
             else len(selected_strategies) == 1
         )
-        run_clicked=st.button('▶ Compare' if page=='Portfolio analysis' else '▶ Run analysis',
+        run_clicked=st.button('▶ Compare' if page=='Portfolio Analysis' else '▶ Run analysis',
             type='primary',width='stretch',disabled=not is_valid,key='run_v16')
     st.markdown('<div class="model-selection-hint">'
         +f'Institutional cohort: {COHORT_DISPLAY[cohort_for_size(initial)]} · '
@@ -720,7 +720,7 @@ if not is_valid:
     st.stop()
 
 requests=[]
-if page=='Portfolio analysis':
+if page=='Portfolio Analysis':
     requests=[(NAMES[s],replace(base,strategy=s)) for s in selected_strategies]
 elif page=='Stress Testing & Policy Response':
     if stress_mode.startswith('Compare all'):
@@ -907,7 +907,7 @@ if page=='Overview':
             st.write(f"{m['unpaid_payout_probability_pct']:.2f}% probability of at least one unpaid planned payout; "
                      f"{m['median_min_liquidity_buffer_x']:.2f}× median path-minimum liquidity coverage.")
     
-elif page=='Portfolio analysis':
+elif page=='Portfolio Analysis':
     st.markdown('### Forward portfolio outcomes')   
     render_report_table(table_for(cases).drop(columns=['Scenario']).round(2))    
     a, b = st.columns(2)
@@ -942,7 +942,7 @@ elif page=='Portfolio analysis':
     st.markdown('### Historical endowment reality check')
     st.caption('The following peer ranges and strategy returns use the same historical fiscal-year window ending June 2025. They MUST NOT be compared directly with simulated 2027–2031 returns as if dates or methods were identical.')
     benchmark_groups=[size_group]
-    if page=='Portfolio analysis':
+    if page=='Portfolio Analysis':
         horizon=st.select_slider('Historical peer comparison horizon (years)',options=[1,3,5,10,15],value=5,key='peer_horizon_v16')
     for sz in benchmark_groups:
         peer=peer_comparison(sz,horizon)
@@ -968,7 +968,7 @@ elif page=='Portfolio analysis':
         render_report_table(diagnostic_table(cases).round(2))
         st.info('The results separate realized capital calls, asset-sale costs and unpaid payouts. Private allocations and qualifying liquid shares are shown above. Portfolio value and payout availability are not the same measure.')
 
-elif page=='Payout risk':
+elif page=='Payout Risk':
     m=focus['metrics'];a=focus['annual_detail']; y=focus['yearly']
     payout_paths = a.sort_values(['path_id', 'year'])
     real_payout = payout_paths['actual_payout'] / payout_paths['cumulative_inflation']
