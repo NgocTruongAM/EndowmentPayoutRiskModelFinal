@@ -565,9 +565,15 @@ with st.container(border=True,key='model_input_bar_v13'):
             help='Base uses each cohort median. Favorable uses stronger benchmark assumptions and Unfavorable uses weaker benchmark assumptions.')
     with cols[2]:
         if page=='Portfolio analysis':
-            selected_strategies=st.multiselect('Strategies to compare',size_strategies,
-                default=list(STRATEGIES[size_group]),max_selections=3,format_func=lambda k:strategy_labels[k],
-                key='three_strategies_v19_'+size_group,help='Select up to three strategies to compare.')
+            selected_strategies = st.multiselect(
+                'Strategies to compare',
+                size_strategies,
+                default=list(size_strategies),
+                max_selections=4,
+                format_func=lambda strategy: strategy_labels[strategy],
+                key='portfolio_strategies_v20_' + size_group,
+                help='Select two to four strategies. The default includes the 70/30 benchmark.',
+            )
         else:
             selected_strategies=[st.selectbox('Investment strategy',size_strategies,
                 format_func=lambda k:strategy_labels[k],key='single_strategy_v19_'+size_group,
@@ -575,7 +581,11 @@ with st.container(border=True,key='model_input_bar_v13'):
     with cols[4]:
         paths=st.selectbox('Simulations',[1000,5000,10000],format_func=lambda x:f'{x:,}',key='paths_v12')
     with cols[5]:
-        is_valid=(len(selected_strategies)in (2,3) if page=='Portfolio analysis' else len(selected_strategies)==1)
+        is_valid = (
+            2 <= len(selected_strategies) <= 4
+            if page == 'Portfolio analysis'
+            else len(selected_strategies) == 1
+        )
         run_clicked=st.button('▶ Compare' if page=='Portfolio analysis' else '▶ Run analysis',
             type='primary',width='stretch',disabled=not is_valid,key='run_v16')
     st.markdown('<div class="model-selection-hint">'
@@ -631,7 +641,7 @@ def cached_run(config):
 # Presentation choices appear after the v4-style top bar, without displacing it.
 stress_mode='Single portfolio: baseline and policy response'
 stress='10% enrollment decline'
-policy='Keep spending rule'
+policy='Keep current spending rule'
 objective='Payout reliability first'
 if page=='Stress Testing & Policy Response':
     mode_choices=['Single portfolio: baseline and policy response', 'Compare all strategies under the same stress']
@@ -671,14 +681,21 @@ if page=='Stress Testing & Policy Response':
         }
         st.caption(stress_descriptions[stress])
     with r:
-        response_options=['Keep current spending rule','4% spending rate']
+        response_options = ['Keep spending rule', '4% spending rate']
         # Five-year policy inputs are supplied only for the two research cohorts.
         if (cohort_for_size(initial), institution) in FIVE_YEAR_RATES:
             response_options.append('Five-year average spending')
         if stress=='10% enrollment decline': response_options.append('Request extra enrollment support')
-        policy=st.selectbox('Management response',response_options,key='policy_v16')
+        policy = st.selectbox(
+            'Management response',
+            response_options,
+            key='policy_v17',
+            format_func=lambda value: (
+                'Keep current spending rule' if value == 'Keep spending rule' else value
+            ),
+        )
         response_descriptions = {
-            'Keep current spending rule': 'Keeps the baseline spending rule during stress.',
+            'Keep spending rule': 'Keeps the baseline spending rule during stress.',
             '4% spending rate': 'Uses a 4% spending rate with the three-year averaging rule.',
             'Five-year average spending': 'Bases planned payouts on a five-year average, without a payout collar.',
             'Request extra enrollment support': (
@@ -692,7 +709,7 @@ if page=='Stress Testing & Policy Response':
         st.caption('Reliability-first criteria: ≤1% risk of at least one unpaid planned payout and ≥3× median path-minimum liquidity buffer. This is a screen-level comparison, not an investment recommendation.')
 
 if not is_valid:
-    st.warning('Select two or three strategies for the portfolio comparison.')
+    st.warning('Select two to four strategies for the portfolio comparison.')
     st.stop()
 
 requests=[]
@@ -707,7 +724,7 @@ elif page=='Stress Testing & Policy Response':
                 spending_method='Five-year average' if policy=='Five-year average spending' else 'Three-year average')))
     else:
         requests=[('Baseline',base),('Unchanged stress',replace(base,scenario=stress))]
-        if policy!='Keep spending rule':
+        if policy!='Keep current spending rule':
             requests.append(('Stress + policy response',replace(base,scenario=stress,policy=policy,
                 spending_method='Five-year average' if policy=='Five-year average spending' else 'Three-year average')))
 else: requests=[('Baseline',base)]
@@ -873,30 +890,33 @@ elif page=='Portfolio analysis':
     render_report_table(table_for(cases).drop(columns=['Scenario']).round(2))    
     a, b = st.columns(2)
     with a:
+        line_chart(cases, 'median_real_eligible_m',
+                           'Eligible assets for future payouts', 'Real eligible assets ($M)',
+                           stagger_labels=True)
         line_chart(cases, 'median_real_endowment_m',
                    'Real endowment purchasing power', 'Real wealth ($M)',
                    stagger_labels=True)
-        line_chart(cases, 'median_liquidity_buffer_x',
-                   'Liquidity after annual payout', 'Funding coverage (×)',
-                   stagger_labels=True)
     with b:
-        line_chart(cases, 'median_real_eligible_m',
-                   'Eligible assets for future payouts', 'Real eligible assets ($M)',
-                   stagger_labels=True)
         line_chart(cases, 'mean_actual_payout_m',
-                   'Average payout delivered', 'Payout ($M)',
-                   stagger_labels=True)
+                                   'Average payout delivered', 'Payout ($M)',
+                                   stagger_labels=True)
+        
+        line_chart(cases, 'median_liquidity_buffer_x',
+                           'Liquidity after annual payout', 'Funding coverage (×)',
+                           stagger_labels=True)
+        
     st.markdown('### Simulated investment returns versus historical evidence')
-    st.caption('Live simulation: median compounded five-year portfolio investment return across paths (2027–2031), not total endowment growth. Historical strategy: Sep 2011–Aug 2026 annualized net return. Observed institutional peers: fiscal window ending Jun 2025. Differences in percentage points are descriptive, **not calibration errors**.')
+    st.caption('Simulated returns are annualized over 2027–2031. Historical strategy returns are annualized and net of costs for Sep 2011–Aug 2026.\n\nObserved institutional peers: fiscal window ending Jun 2025. ')
     validation=return_validation_table(cases,horizon=5)
     render_report_table(validation.round(2))
     st.download_button('Download return validation (CSV)',validation.to_csv(index=False),
         file_name=f'return_validation_{paths}_paths.csv',key='download_return_validation_v17')
-    st.caption('Simulated P10–P90 shows scenario dispersion, not a confidence interval for the median. The institutional inputs do not set investment-return targets. Historical peer return bands cover BROADER Small/Large groups, not precisely the $101M–$250M/$1B–$5B institutional cohorts; do not treat these as exact cohort-return matches.')
-    st.warning('Interpretation: the historical optimizer was not rerun each forward year; Optimized Annual uses August 2026 targets. The simulation bootstrap samples complete joint asset/CPI quarters since 2007, not the historical strategy backtest period. Differences in strategy rankings therefore require methodology review.')
-    st.markdown('### Investment-return volatility cross-check')
-    st.caption('Forward volatility uses annual portfolio investment returns pooled across simulated paths and years (asset history 2007–2026). Historical risk annualizes monthly backtested strategy net returns from Sep 2011–Aug 2026. These different windows and frequencies make this a diagnostic, NOT a like-for-like calibration test. Actual institutional peer volatility is not available in the supplied peer table.')
-    render_report_table(simulation_historical_risk_check(cases).round(2))
+
+    with st.expander('Investment-return volatility cross-check'):
+        st.markdown('### Investment-return volatility cross-check')
+        st.caption('Forward volatility uses annual portfolio investment returns pooled across simulated paths and years (asset history 2007–2026). Historical risk annualizes monthly backtested strategy net returns from Sep 2011–Aug 2026. These different windows and frequencies make this a diagnostic, NOT a like-for-like calibration test. Actual institutional peer volatility is not available in the supplied peer table.')
+        render_report_table(simulation_historical_risk_check(cases).round(2))
+
     st.markdown('### Historical endowment reality check')
     st.caption('The following peer ranges and strategy returns use the same historical fiscal-year window ending June 2025. They MUST NOT be compared directly with simulated 2027–2031 returns as if dates or methods were identical.')
     benchmark_groups=[size_group]

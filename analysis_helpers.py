@@ -82,13 +82,11 @@ def return_validation_table(named_results, horizon=5):
         historic=float(m['historical_cagr_pct'])
         peer_median=100*float(ref['Peer median'])
         rows.append({
-            'Strategy':label, 'Size':size,'Paths':int(opt.paths),
-            'Simulated median investment CAGR 2027–31 (%)':sim,
-            'Simulated P10 (%)':float(q10),'Simulated P90 (%)':float(q90),
-            'Historical strategy CAGR Sep2011–Aug2026 (%)':historic,
-            'Sim minus historical strategy (pp)':sim-historic,
+            'Strategy':label,
+            'Simulated median CAGR (%)':sim,
+            'Simulated middle 80% (%)': f"{q10:.2f} - {q90:.2f}",
+            'Historical net CAGR (%)':historic,
             f'Observed peer median {horizon}y to Jun2025 (%)':peer_median,
-            'Sim minus observed peer median (pp)':sim-peer_median,
             'Observed peer P25 (%)':100*float(ref['Peer P25']),
             'Observed peer P75 (%)':100*float(ref['Peer P75']),
         })
