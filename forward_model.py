@@ -352,13 +352,18 @@ def run(o:Options):
             planned=np.clip(rate*history.mean(axis=1),.03*opening,.05*opening)
         else:
             planned=rate*history5.mean(axis=1)  # No 3% floor / 5% ceiling.
-        # calls=opening * (call_rate*(1.5 if o.scenario=='Prolonged downturn & liquidity pressure' and t<3 else 1) if t<3 else 0.)
-        call_multiplier = (
-            1.5
-            if o.scenario == 'Prolonged downturn & liquidity pressure' and t < 3
-            else 1.0
-        )
-        calls = opening * call_rate * call_multiplier
+
+        # old assumption: capital calls in 2027–2029 only, with 1.5× the base rate during the prolonged downturn. Calls are zero in 2030–2031
+        calls=opening * (call_rate*( 1.5 if o.scenario=='Prolonged downturn & liquidity pressure' and t<3 else 1) if t<3 else 0.)
+
+        # correct assumption: capital calls in all years, with 1.5× the base rate during the prolonged downturn.
+        # call_multiplier = (
+        #     1.5
+        #     if o.scenario == 'Prolonged downturn & liquidity pressure' and t < 3
+        #     else 1.0
+        # )
+        # calls = opening * call_rate * call_multiplier
+
         is_enrollment=o.scenario=='10% enrollment decline'
         # Research-based shock: private tuition loses 60% of the full 10% shock
         # in the drop year and reaches the full 10% in year two, then recovers.

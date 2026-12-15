@@ -927,19 +927,12 @@ elif page=='Portfolio Analysis':
                            'Liquidity after annual payout', 'Funding coverage (×)',
                            stagger_labels=True)
         
-    st.markdown('### Simulated investment returns versus historical evidence')
-    st.caption('Simulated returns are annualized over 2027–2031. Historical strategy returns are annualized and net of costs for Sep 2011–Aug 2026.\n\nObserved institutional peers: fiscal window ending Jun 2025. ')
-    validation=return_validation_table(cases,horizon=5)
-    render_report_table(validation.round(2))
-    st.download_button('Download return validation (CSV)',validation.to_csv(index=False),
-        file_name=f'return_validation_{paths}_paths.csv',key='download_return_validation_v17')
-
     with st.expander('Investment-return volatility cross-check'):
         st.markdown('### Investment-return volatility cross-check')
         st.caption('Forward volatility uses annual portfolio investment returns pooled across simulated paths and years (asset history 2007–2026). Historical risk annualizes monthly backtested strategy net returns from Sep 2011–Aug 2026. These different windows and frequencies make this a diagnostic, NOT a like-for-like calibration test. Actual institutional peer volatility is not available in the supplied peer table.')
         render_report_table(simulation_historical_risk_check(cases).round(2))
 
-    st.markdown('### Historical endowment reality check')
+    st.markdown('### Historical comparison with endowment peers')
     st.caption('The following peer ranges and strategy returns use the same historical fiscal-year window ending June 2025. They MUST NOT be compared directly with simulated 2027–2031 returns as if dates or methods were identical.')
     benchmark_groups=[size_group]
     if page=='Portfolio Analysis':
