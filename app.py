@@ -948,18 +948,39 @@ elif page=='Portfolio analysis':
 
 elif page=='Payout risk':
     m=focus['metrics'];a=focus['annual_detail']; y=focus['yearly']
+    payout_paths = a.sort_values(['path_id', 'year'])
+    real_payout = payout_paths['actual_payout'] / payout_paths['cumulative_inflation']
+    prior_real_payout = real_payout.groupby(payout_paths['path_id']).shift()
+
+    real_cut = prior_real_payout.gt(0) & real_payout.lt(0.95 * prior_real_payout)
+    real_cut_risk = 100 * real_cut.groupby(payout_paths['path_id']).any().mean()
+
     st.markdown('### Four core measures')
     cc=st.columns(4)
     for c,args in zip(cc,[
-        ('UNPAID PAYOUT RISK',f"{m['unpaid_payout_probability_pct']:.1f}%",'Any missed scheduled distribution','⬡','#C18D28','rgba(193,141,40,.14)'),
-        ('MINIMUM LIQUIDITY BUFFER',f"{m['median_min_liquidity_buffer_x']:.2f}×",'Median minimum across the 5 years','◈','#13A28E','rgba(19,162,142,.13)'),
-        ('REAL ELIGIBLE PRINCIPAL EROSION',f"{m['eligible_erosion_probability_pct']:.1f}%",'Real eligible wealth below starting principal at least once','▤','#2F7BC9','rgba(47,123,201,.12)'),
-        ('EXPECTED SHORTFALL (95%)',f"{m['purchasing_power_es95_pct']:.1f}%",'Real purchasing-power loss in the worst 5% of paths','▥','#7E69D1','rgba(126,105,209,.12)'),
+        # ('UNPAID PAYOUT RISK',f"{m['unpaid_payout_probability_pct']:.1f}%",'Any missed scheduled distribution','⬡','#C18D28','rgba(193,141,40,.14)'),
+        (
+            'SCHEDULED PAYOUT SHORTFALL RISK',
+            (
+                f"0 of {focus['options'].paths:,} paths"
+                if m['unpaid_payout_probability_pct'] == 0
+                else f"{m['unpaid_payout_probability_pct']:.3g}%"
+            ),
+            'Paths with at least one scheduled payout that was only partly paid or went unpaid.','⬡','#C18D28','rgba(193,141,40,.14)',
+        ),
+        ('TYPICAL MINIMUM LIQUIDITY COVERAGE',f"{m['median_min_liquidity_buffer_x']:.2f}×",'Median of each path’s lowest annual coverage','◈','#13A28E','rgba(19,162,142,.13)'),
+        ('REAL ELIGIBLE PRINCIPAL EROSION',f"{m['eligible_erosion_probability_pct']:.1f}%",'Real payout-eligible assets below their starting value at any year-end','▤','#2F7BC9','rgba(47,123,201,.12)'),
+        ('REAL PAYOUT CUT RISK', f'{real_cut_risk:.1f}%', 'Paths with a year when the payout bought over 5% less than the prior year','↓', '#7E69D1', 'rgba(126,105,209,.12)',
+),
     ]):
         with c:card(*args)
-    if m['unpaid_payout_probability_pct']==0:
-        miss_upper=100*(1-0.05**(1/max(1,focus['options'].paths)))
-        st.caption(f'No missed scheduled payouts were observed in {focus["options"].paths:,} paths. An approximate one-sided 95% binomial upper bound is {miss_upper:.2f}% for the event probability; an observed 0% does not prove zero real-world risk.')
+    if m['unpaid_payout_probability_pct'] == 0:
+        n_paths = focus['options'].paths
+        miss_upper = 100 * (1 - 0.05 ** (1 / n_paths))
+        st.caption(
+            f"Under the modeled assumptions, the one-sided 95% upper bound "
+            f"on the shortfall probability is {miss_upper:.2f}%."
+        )
     a1,b1=st.columns(2)
     with a1:
         planned_fig=go.Figure()
@@ -975,18 +996,7 @@ elif page=='Payout risk':
         st.plotly_chart(planned_fig,width='stretch')
     with b1:
         line_chart([('Liquidity',focus)],'median_liquidity_buffer_x','Post-payout liquidity buffer','Funding coverage (×)',display_labels=True)
-    render_report_table(y[['year','mean_planned_payout_m','mean_actual_payout_m','mean_unpaid_payout_m',
-        'mean_support_gap_m','median_liquidity_buffer_x','median_real_endowment_m','median_real_eligible_m']].round(3))
-    st.info('A support gap is NOT an unpaid scheduled payout. Eligible-asset erosion measures real wealth, not immediately saleable cash. Restricted gifts increase total wealth but cannot pay current distributions.')
-    with st.expander('Additional downside and cash-flow diagnostics',expanded=True):
-        cc=st.columns(3)
-        cc[0].metric('Purchasing-power ES95',f"{m['purchasing_power_es95_pct']:.1f}%")
-        cc[1].metric('Total real principal erosion',f"{m['total_erosion_probability_pct']:.1f}%")
-        pos=a[a.institutional_support_gap>1e-9]
-        cc[2].metric('Mean positive support gap (secondary)',f"${pos.institutional_support_gap.mean() if len(pos) else 0:.2f}M")
-        render_report_table(diagnostic_table([('Selected strategy',focus)]).round(2))
-        st.caption('ES95 is the mean terminal purchasing-power loss in the worst 5% of simulations, relative to starting wealth; it does not measure annual payout failure.')
-
+    
 elif page=='Stress Testing & Policy Response':
     st.markdown('### Stress scenario and management response')
     render_report_table(table_for(cases).round(2))
