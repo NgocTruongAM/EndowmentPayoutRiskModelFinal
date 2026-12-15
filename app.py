@@ -621,7 +621,11 @@ with st.expander('Additional assumptions',expanded=True):
         with st.container(border=True):
             st.markdown('**Enrollment stress testing assumptions**')
             enrollment=st.slider('Enrollment decline (%)',0,30,10,key='enrollment_v16')
-            st.caption('Research-supported response: private tuition losses are phased 60% in year one and 100% in year two; public losses occur in one year. Operating expenses are held flat in the drop year, then grow at the cohort Base rate from the lower level. The funding gap is tuition lost minus avoided expense growth.')
+            st.caption(
+                "The selected enrollment decline applies in year 1 to both private "
+                "and public institutions. Tuition revenue returns to its baseline "
+                "path in year 2."
+            )
             st.caption('Additional support is funded only if explicitly selected and within the 5% total payout ceiling and available liquidity.')
     else:
         enrollment=10
@@ -670,10 +674,13 @@ if page=='Stress Testing & Policy Response':
 
         stress_descriptions = {
             '10% enrollment decline': (
-                f'Private tuition losses are phased 60% in year one and 100% in year two; public losses occur in one year.'
+                f'Enrollment declines by {enrollment}% in year 1.'
             ),
             'High inflation & rates': (
-                'Replays 2022 in Year 1, with higher inflation and lower investment returns throughout the five-year projection.'
+                'Replays 2022 asset returns and inflation in year 1. In every '
+                'projected quarter, including year 1, the model subtracts 1.25 '
+                'percentage points from asset returns and applies an additional '
+                '0.6% inflation factor.'
             ),
             'Prolonged downturn & liquidity pressure': (
                 'Replays the 2008–09 downturn, with lower returns, tighter asset-sale limits, and larger private-investment capital calls.'
@@ -723,10 +730,25 @@ elif page=='Stress Testing & Policy Response':
             requests.append((tag+' · Stress response',replace(base,strategy=sid,scenario=stress,policy=policy,
                 spending_method='Five-year average' if policy=='Five-year average spending' else 'Three-year average')))
     else:
-        requests=[('Baseline',base),('Unchanged stress',replace(base,scenario=stress))]
-        if policy!='Keep current spending rule':
-            requests.append(('Stress + policy response',replace(base,scenario=stress,policy=policy,
-                spending_method='Five-year average' if policy=='Five-year average spending' else 'Three-year average')))
+        requests = [
+            ('Baseline', base),
+            ('Stress under current policy', replace(base, scenario=stress)),
+        ]
+
+        if policy != 'Keep spending rule':
+            requests.append((
+                'Stress + policy response',
+                replace(
+                    base,
+                    scenario=stress,
+                    policy=policy,
+                    spending_method=(
+                        'Five-year average'
+                        if policy == 'Five-year average spending'
+                        else 'Three-year average'
+                    ),
+                ),
+            ))
 else: requests=[('Baseline',base)]
 
 def render_bottom_panels():
@@ -998,8 +1020,50 @@ elif page=='Payout risk':
         line_chart([('Liquidity',focus)],'median_liquidity_buffer_x','Post-payout liquidity buffer','Funding coverage (×)',display_labels=True)
     
 elif page=='Stress Testing & Policy Response':
-    st.markdown('### Stress scenario and management response')
-    render_report_table(table_for(cases).round(2))
+    comparing_strategies = stress_mode.startswith('Compare all')
+
+    if comparing_strategies:
+        st.markdown('### Strategy outcomes under baseline and stress')
+        render_report_table(table_for(cases).round(2))
+    else:
+        title = 'Baseline vs. stress under current policy'
+        if len(cases) > 2:
+            title = 'Baseline, stress, and policy response'
+        st.markdown(f'### {title}')
+
+        summary = table_for(cases).rename(columns={
+            'Scenario': 'Case',
+            'Unpaid payout probability (%)': 'Scheduled payout shortfall (%)',
+            'Median minimum liquidity buffer (×)': 'Typical minimum liquidity (×)',
+            'Median ending real endowment ($M)': 'Median ending purchasing power ($M)',
+            'Purchasing-power ES95 (%)': 'Expected shortfall (%)',
+            'Mean cumulative real payouts ($M)': 'Mean five-year real payouts ($M)',
+        })
+
+        render_report_table(summary[[
+            'Case',
+            'Scheduled payout shortfall (%)',
+            'Median ending purchasing power ($M)',
+            'Mean five-year real payouts ($M)',
+            'Typical minimum liquidity (×)',
+            'Expected shortfall (%)',
+        ]].round(2))
+
+        comparison_name, comparison = cases[-2]
+        result_name, result = cases[-1]
+        before = comparison['metrics']
+        after = result['metrics']
+
+        wealth_change = after['median_ending_real_m'] - before['median_ending_real_m']
+        payout_change = (
+            after['mean_cumulative_real_payout_m']
+            - before['mean_cumulative_real_payout_m']
+        )
+        st.caption(
+            f"{result_name} vs. {comparison_name} · "
+            f"Change in median ending purchasing power {wealth_change:+.2f}M · "
+            f"Change in mean five-year real payouts {payout_change:+.2f}M"
+        )
     if stress=='10% enrollment decline':
         st.markdown('#### Enrollment funding need — separate from scheduled payouts')
         gap_rows=[]
@@ -1034,26 +1098,35 @@ elif page=='Stress Testing & Policy Response':
             message=('The preferred portfolio changes under this stress.' if initial_choice!=stress_choice else 'The preferred portfolio remains the same under this stress.')
             st.info(f'**{message}** Baseline: {initial_choice}; stress: {stress_choice}. Ranking follows the explicitly selected objective and is not an investment recommendation.')
     else:
-        st.markdown('#### Baseline versus stress and policy')
-        diffs=[]; bm=cases[0][1]['metrics']
-        for name,r in cases[1:]:
-            m=r['metrics']
-            diffs.append({'Case':name,'Change in unpaid payout risk (pp)':m['unpaid_payout_probability_pct']-bm['unpaid_payout_probability_pct'],
-                          'Change in real ending wealth / initial (pp)':100*(m['median_ending_real_m']-bm['median_ending_real_m'])/initial,
-                          'Change in liquidity buffer (×)':m['median_min_liquidity_buffer_x']-bm['median_min_liquidity_buffer_x'],
-                          'Change in ES95 (pp)':m['purchasing_power_es95_pct']-bm['purchasing_power_es95_pct']})
-        render_report_table(pd.DataFrame(diffs).round(2))
-    a1,b1=st.columns(2)
-    with a1:
-        line_chart(cases,'median_real_endowment_m','Real wealth under stress','Real wealth ($M)')
-        line_chart(cases,'mean_support_gap_m','Operating-support gap under stress','Support gap ($M)')
-    with b1:
-        line_chart(cases,'median_liquidity_buffer_x','Available liquidity after payout','Coverage (×)')
-        line_chart(cases,'mean_actual_payout_m','Payouts delivered during stress','Payout ($M)')
-    with st.expander('Funding and market-return drivers',expanded=False):
-        render_report_table(diagnostic_table(cases).round(2))
-        st.info('Institutional benchmark stress: tuition losses less avoided expense growth create an enrollment funding gap; they do not automatically increase the scheduled endowment payout. Optional extra withdrawals require the explicit support policy and are capped by the 5% spending collar plus liquidity. Public one-year stress uses full-year tuition loss; this timing choice should be confirmed with the institutional team.')
+        left, right = st.columns(2)
 
+        with left:
+            line_chart(
+                cases, 'median_real_endowment_m',
+                'Endowment purchasing power', 'Real wealth ($M)',
+            )
+
+        with right:
+            line_chart(
+                cases, 'mean_actual_payout_m',
+                'Average annual payout delivered', 'Nominal payout ($M)',
+            )
+
+        line_chart(
+            cases, 'median_liquidity_buffer_x',
+            'Post-payout qualifying-asset coverage', 'Coverage (×)',
+        )
+
+        with st.expander('Operating-support gap', expanded=False):
+            line_chart(
+                cases, 'mean_support_gap_m',
+                'Average annual operating-support gap', 'Support gap ($M)',
+            )
+            st.caption(
+                'The gap measures how much required institutional support '
+                'remains after scheduled payouts and any extra support paid.'
+            )
+    
 # Export current calculations and settings; CSV rows are the original model outputs.
 st.markdown('#### Download results')
 summary=table_for(cases)

@@ -366,8 +366,9 @@ def run(o:Options):
         # this deliberately resolves the source's one-year versus two-step
         # phase-in ambiguity and is explicitly disclosed in the model guide.
         if is_enrollment:
-            fraction=(.6 if t==0 else 1.0 if t==1 else 0.0) if o.institution=='Private' else (1.0 if t==0 else 0.0)
-            lost=tuition*o.enrollment_decline*fraction
+            # Apply the full enrollment shock in year 1 for both institution types.
+            fraction = 1.0 if t == 0 else 0.0
+            lost = tuition * o.enrollment_decline * fraction
             # Flat expenses in year one = no increase from year t=0 predecessor.
             # Normal growth resumes, leaving a one-year level shortfall versus Base.
             stressed_expenses=expenses/(1.+float(inst['annual_expense_growth']))
